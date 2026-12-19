@@ -12,6 +12,52 @@ else try{localStorage.setItem('cleverym',body)}catch{warn()}})};
 window.isPortable=()=>portable;
 const samples=new Map();
 let bus,epoch=0;
+function ensureAudio(){
+ if(audio)return;
+ audio=new AudioContext();
+ bus=audio.createGain();
+ bus.connect(audio.destination);
+}
+let musicEnabled=(getStat('musicOff')??getStat('mute'))!='1';
+let quiet=false, musicGain, track, loading=false, interacted=false;
+function volume(){
+ if(!musicGain)return;
+ const gain=musicGain.gain;
+ gain.cancelScheduledValues(audio.currentTime);
+ gain.setTargetAtTime(musicEnabled&&!quiet&&!document.hidden ? 0.22 : 0,audio.currentTime,.065);
+}
+async function playMusic(){
+ if(!interacted||!musicEnabled||document.hidden||loading)return;
+ try{
+  ensureAudio();
+  if(audio.state!=='running')await audio.resume();
+  if(track||loading)return;
+  loading=true;
+  try{
+   const response=await fetch('assets/sounds/brain-champ-7.mp3');
+   if(!response.ok)throw Error(response.status);
+   const buffer=await audio.decodeAudioData(await response.arrayBuffer());
+   musicGain=audio.createGain();
+   musicGain.gain.value=0;
+   musicGain.connect(audio.destination);
+   track=audio.createBufferSource();
+   track.buffer=buffer;
+   track.loop=true;
+   track.connect(musicGain);
+   track.start();
+   volume();
+  }finally{loading=false}
+ }catch(e){console.warn('Cleverym music',e)}
+}
+window.setMusic=(enabled,soft)=>{
+ musicEnabled=enabled;
+ quiet=soft;
+ volume();
+ playMusic();
+};
+function unlock(){interacted=true;playMusic()}
+for(const event of ['pointerup','keydown'])window.addEventListener(event,unlock,true);
+document.addEventListener('visibilitychange',()=>{volume();playMusic()});
 async function sample(id){
  if(!samples.has(id))samples.set(id,fetch('assets/sounds/'+id+'.wav').then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}).then(b=>audio.decodeAudioData(b)).catch(e=>{samples.delete(id);throw e}));
  return samples.get(id);
@@ -19,7 +65,7 @@ async function sample(id){
 window.playNote=async id=>{
  try{
  if(id<0){epoch++;if(bus)bus.gain.setTargetAtTime(0,audio.currentTime,.012);return}
- if(!audio){audio=new AudioContext();bus=audio.createGain();bus.connect(audio.destination)}
+ ensureAudio();
  const token=epoch;
  await audio.resume();
  const buffer=await sample(id);
