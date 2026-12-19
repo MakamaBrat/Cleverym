@@ -1,0 +1,17 @@
+<!doctype html><html lang="ru"><head><base href="./"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0e1020"><title>Cleverym — тренировка мозга</title></head><body style="background:#0e1020;color:white;font-family:system-ui">
+<div id="notice" hidden style="position:fixed;bottom:5px;left:5px;background:#852b46;z-index:999;padding:10px">Не удалось сохранить прогресс. Проверьте доступ к папке или хранилищу браузера.</div>
+<script>
+const portableData="__PROFILE__",portable=!portableData.startsWith('_');
+let profile={},queue=Promise.resolve(),audio;
+const warn=()=>document.getElementById('notice').hidden=false;
+try{profile=JSON.parse(portable?atob(portableData):localStorage.getItem('cleverym')||'{}')}catch{warn()}
+window.getStat=k=>profile[k]??(portable?null:localStorage.getItem(k));
+let pending=false;window.putStat=(k,v)=>{profile[k]=v;if(pending)return;pending=true;queueMicrotask(()=>{pending=false;let body=JSON.stringify(profile);
+if(portable)queue=queue.then(async()=>{let r=await fetch('/profile',{method:'POST',headers:{'Content-Type':'application/json','X-Cleverym':'1'},body,keepalive:true});if(!r.ok)warn()}).catch(warn);
+else try{localStorage.setItem('cleverym',body)}catch{warn()}})};
+window.isPortable=()=>portable;
+window.playNote=n=>{try{audio??=new AudioContext();audio.resume();
+let notes=[[392,523],[523,659,784],[330,247],[523,659,784,1047],[440]][n]||[294*Math.pow(2,(n-5)/12)];
+notes.forEach((f,i)=>{let a=audio,o=a.createOscillator(),g=a.createGain(),t=a.currentTime+i*.095;o.frequency.value=f;o.type='sine';g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(.135,t+.012);g.gain.exponentialRampToValueAtTime(.001,t+.29);o.connect(g).connect(a.destination);o.start(t);o.stop(t+.3)})}catch{}};
+</script><script src="flutter_bootstrap.js" async></script></body></html>
+
