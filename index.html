@@ -19,45 +19,57 @@ function ensureAudio(){
  bus.connect(audio.destination);
 }
 let musicEnabled=(getStat('musicOff')??getStat('mute'))!='1';
-let quiet=false, musicGain, track, loading=false, interacted=false;
-function volume(){
- if(!musicGain)return;
- const gain=musicGain.gain;
- gain.cancelScheduledValues(audio.currentTime);
- gain.setTargetAtTime(musicEnabled&&!quiet&&!document.hidden ? 0.22 : 0,audio.currentTime,.065);
+const themes=['brain-champ-7','cleverym-2'];
+const musicBuffers=new Map();
+const offsets=[0,0];
+let desired=0,quiet=false,interacted=false,playing=null;
+function audible(){return interacted && musicEnabled && !quiet && !document.hidden}
+function stopMusic(){
+ if(!playing)return;
+ const {source,gain,id,start}=playing, now=audio.currentTime;
+ offsets[id]=(now-start)%source.buffer.duration;
+ gain.gain.setTargetAtTime(0,now,.055);
+ source.stop(now+.32);
+ playing=null;
 }
 async function playMusic(){
- if(!interacted||!musicEnabled||document.hidden||loading)return;
+ if(!audible()){stopMusic();return}
+ const id=desired;
  try{
   ensureAudio();
   if(audio.state!=='running')await audio.resume();
-  if(track||loading)return;
-  loading=true;
-  try{
-   const response=await fetch('assets/sounds/brain-champ-7.mp3');
-   if(!response.ok)throw Error(response.status);
-   const buffer=await audio.decodeAudioData(await response.arrayBuffer());
-   musicGain=audio.createGain();
-   musicGain.gain.value=0;
-   musicGain.connect(audio.destination);
-   track=audio.createBufferSource();
-   track.buffer=buffer;
-   track.loop=true;
-   track.connect(musicGain);
-   track.start();
-   volume();
-  }finally{loading=false}
+  if(playing?.id===id||desired!==id||!audible())return;
+  if(!musicBuffers.has(id)){
+   musicBuffers.set(id,fetch('assets/sounds/'+themes[id]+'.mp3')
+    .then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()})
+    .then(bytes=>audio.decodeAudioData(bytes))
+    .catch(e=>{musicBuffers.delete(id);throw e}));
+  }
+  const buffer=await musicBuffers.get(id);
+  if(playing?.id===id||desired!==id||!audible())return;
+  stopMusic();
+  const source=audio.createBufferSource(), gain=audio.createGain();
+  source.buffer=buffer;
+  source.loop=true;
+  source.connect(gain);
+  gain.connect(audio.destination);
+  const now=audio.currentTime;
+  gain.gain.setValueAtTime(0,now);
+  gain.gain.setTargetAtTime(id===1 ? .19 : .22,now,.09);
+  source.onended=()=>{source.disconnect();gain.disconnect()};
+  source.start(now,offsets[id]);
+  playing={source,gain,id,start:now-offsets[id]};
  }catch(e){console.warn('Cleverym music',e)}
 }
-window.setMusic=(enabled,soft)=>{
+window.setMusic=(enabled,soft,alternate=false)=>{
  musicEnabled=enabled;
  quiet=soft;
- volume();
+ desired=alternate?1:0;
  playMusic();
 };
 function unlock(){interacted=true;playMusic()}
 for(const event of ['pointerup','keydown'])window.addEventListener(event,unlock,true);
-document.addEventListener('visibilitychange',()=>{volume();playMusic()});
+document.addEventListener('visibilitychange',playMusic);
 async function sample(id){
  if(!samples.has(id))samples.set(id,fetch('assets/sounds/'+id+'.wav').then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()}).then(b=>audio.decodeAudioData(b)).catch(e=>{samples.delete(id);throw e}));
  return samples.get(id);
