@@ -111,7 +111,34 @@ window.stopReading=()=>{
  const old=currentReading;
  currentReading=null;
  clearTimeout(readingTimer);
+ if(old?.source){old.source.onended=null;try{old.source.stop()}catch{} old.source.disconnect()}
  if(old){try{window.speechSynthesis.cancel()}catch{} duckReading(false)}
+};
+window.playTalk=async(id,text,fail)=>{
+ stopReading();
+ const clip={source:null};
+ currentReading=clip;
+ try{
+  ensureAudio();
+  await audio.resume();
+  const response=await fetch('assets/sounds/talk-'+id+'.mp3');
+  if(!response.ok)throw Error(response.status);
+  const buffer=await audio.decodeAudioData(await response.arrayBuffer());
+  if(currentReading!==clip)return;
+  const src=clip.source=audio.createBufferSource();
+  src.buffer=buffer;
+  src.connect(audio.destination);
+  src.onended=()=>{
+   src.disconnect();
+   if(currentReading!==clip)return;
+   currentReading=null;
+   duckReading(false);
+  };
+  duckReading(true);
+  src.start();
+ }catch(e){
+  if(currentReading===clip)window.readEnglish(text,fail);
+ }
 };
 window.readEnglish=(text,fail)=>{
  stopReading();
