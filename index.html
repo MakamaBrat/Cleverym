@@ -55,13 +55,14 @@ async function playMusic(){
   gain.connect(audio.destination);
   const now=audio.currentTime;
   gain.gain.setValueAtTime(0,now);
-  gain.gain.setTargetAtTime(currentReading ? .042 : (id===1 ? .19 : .22),now,.09);
+  gain.gain.setTargetAtTime(currentReading || finale ? .042 : (id===1 ? .19 : .22),now,.09);
   source.onended=()=>{source.disconnect();gain.disconnect()};
   source.start(now,offsets[id]);
   playing={source,gain,id,start:now-offsets[id]};
  }catch(e){console.warn('Cleverym music',e)}
 }
 window.setMusic=(enabled,soft,alternate=false)=>{
+ stopFinale();
  musicEnabled=enabled;
  quiet=soft;
  desired=alternate?1:0;
@@ -69,8 +70,43 @@ window.setMusic=(enabled,soft,alternate=false)=>{
 };
 let currentReading=null, readingTimer=0;
 function duckReading(on){
- if(playing && audio)playing.gain.gain.setTargetAtTime(on ? .042:(playing.id===1 ? .19:.22),audio.currentTime,.065);
+ if(playing && audio)playing.gain.gain.setTargetAtTime(on || finale ? .042:(playing.id===1 ? .19:.22),audio.currentTime,.065);
 }
+let finale=null,finishToken=0;
+function stopFinale(){
+ finishToken++;
+ if(!finale)return;
+ const {src,gain}=finale;
+ finale=null;
+ gain.gain.setTargetAtTime(0,audio.currentTime,.018);
+ src.stop(audio.currentTime+.1);
+ duckReading(!!currentReading);
+}
+window.playFinish=async()=>{
+ stopFinale();
+ if(!musicEnabled||document.hidden)return;
+ const token=finishToken;
+ try{
+  ensureAudio();
+  await audio.resume();
+  const buffer=await sample('brain-champ-5');
+  if(token!==finishToken||!musicEnabled||document.hidden)return;
+  const src=audio.createBufferSource(),gain=audio.createGain();
+  src.buffer=buffer;
+  gain.gain.value=.55;
+  src.connect(gain).connect(audio.destination);
+  src.onended=()=>{
+   src.disconnect();gain.disconnect();
+   if(finale?.src!==src)return;
+   finale=null;
+   duckReading(!!currentReading);
+  };
+  finale={src,gain};
+  duckReading(true);
+  src.start(audio.currentTime+.055);
+ }catch(e){stopFinale();console.warn('Cleverym finish',e)}
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopFinale()});
 window.stopReading=()=>{
  const old=currentReading;
  currentReading=null;
@@ -107,7 +143,10 @@ try{window.speechSynthesis?.getVoices()}catch{}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopReading()});
 window.addEventListener('pagehide',stopReading);
 
-function unlock(){interacted=true;playMusic()}
+function unlock(){
+ interacted=true;playMusic();
+ if(musicEnabled && audio && !samples.has('brain-champ-5'))sample('brain-champ-5').catch(()=>{});
+}
 for(const event of ['pointerup','keydown'])window.addEventListener(event,unlock,true);
 document.addEventListener('visibilitychange',playMusic);
 async function sample(id){
