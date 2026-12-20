@@ -93,7 +93,7 @@ window.playFinish=async()=>{
   if(token!==finishToken||!musicEnabled||document.hidden)return;
   const src=audio.createBufferSource(),gain=audio.createGain();
   src.buffer=buffer;
-  gain.gain.value=.55;
+  gain.gain.value=.275;
   src.connect(gain).connect(audio.destination);
   src.onended=()=>{
    src.disconnect();gain.disconnect();
