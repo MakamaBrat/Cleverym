@@ -55,7 +55,7 @@ async function playMusic(){
   gain.connect(audio.destination);
   const now=audio.currentTime;
   gain.gain.setValueAtTime(0,now);
-  gain.gain.setTargetAtTime(id===1 ? .19 : .22,now,.09);
+  gain.gain.setTargetAtTime(currentReading ? .042 : (id===1 ? .19 : .22),now,.09);
   source.onended=()=>{source.disconnect();gain.disconnect()};
   source.start(now,offsets[id]);
   playing={source,gain,id,start:now-offsets[id]};
@@ -67,6 +67,46 @@ window.setMusic=(enabled,soft,alternate=false)=>{
  desired=alternate?1:0;
  playMusic();
 };
+let currentReading=null, readingTimer=0;
+function duckReading(on){
+ if(playing && audio)playing.gain.gain.setTargetAtTime(on ? .042:(playing.id===1 ? .19:.22),audio.currentTime,.065);
+}
+window.stopReading=()=>{
+ const old=currentReading;
+ currentReading=null;
+ clearTimeout(readingTimer);
+ if(old){try{window.speechSynthesis.cancel()}catch{} duckReading(false)}
+};
+window.readEnglish=(text,fail)=>{
+ stopReading();
+ const synth=window.speechSynthesis;
+ if(!synth || !window.SpeechSynthesisUtterance){fail();return}
+ try{
+  const utterance=new SpeechSynthesisUtterance(text);
+  const voices=synth.getVoices().filter(v=>/^en([-_]|$)/i.test(v.lang));
+  const voice=voices.find(v=>v.localService&&v.lang==='en-US')||voices.find(v=>v.localService)||voices.find(v=>v.lang==='en-US')||voices[0];
+  if(voice)utterance.voice=voice;
+  utterance.lang=voice?.lang||'en-US';
+  utterance.rate=.87;
+  currentReading=utterance;
+  const finish=failed=>{
+   if(currentReading!==utterance)return;
+   currentReading=null;
+   clearTimeout(readingTimer);duckReading(false);
+   if(failed)fail();
+  };
+  utterance.onstart=()=>{if(currentReading===utterance)duckReading(true)};
+  utterance.onend=()=>finish(false);
+  utterance.onerror=()=>finish(true);
+  readingTimer=setTimeout(()=>{if(currentReading===utterance){stopReading();fail()}},30000);
+  if(synth.paused)synth.resume();
+  synth.speak(utterance);
+ }catch(e){stopReading();fail()}
+};
+try{window.speechSynthesis?.getVoices()}catch{}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopReading()});
+window.addEventListener('pagehide',stopReading);
+
 function unlock(){interacted=true;playMusic()}
 for(const event of ['pointerup','keydown'])window.addEventListener(event,unlock,true);
 document.addEventListener('visibilitychange',playMusic);
