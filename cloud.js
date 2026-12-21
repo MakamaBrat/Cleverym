@@ -56,6 +56,11 @@
     base=local;
     write(cache+'.synced',base);
   }
+  function syncError(e){
+    if(e.status===503)return 'unconfigured';
+    if(e.status===401&&auth?.telegram)return 'launch';
+    return 'offline';
+  }
   async function flush(){
     if(!auth||running)return;
     running=true;
@@ -76,7 +81,7 @@
     }catch(e){
       running=false;
       remote=null;
-      status='offline';
+      status=syncError(e);
       if([400,401,403,404,413,503].includes(e.status))return;
       schedule(e.status===409?400:backoff);
       backoff=Math.min(120000,backoff*2);
@@ -128,12 +133,15 @@
       profile=merge(base,profile,remote);
       saveLocal();
       remember(remote);
-      status='saved';
+      status=same(profile,remote)?'saved':'pending';
       if(!same(profile,remote))schedule(100);
     }catch(e){
-      if(!auth)cache='cleverym.offline';
+      if(!auth){
+        cache='cleverym.offline';
+        try{profile=read(cache)}catch{warn()}
+      }
       if(e.status===401)sessionStorage.removeItem('cleverym.launch');
-      status='offline';
+      status=syncError(e);
     }
     window.addEventListener('online',()=>schedule(0));
     window.addEventListener('pagehide',()=>{if(!same(profile,base))flush()});
