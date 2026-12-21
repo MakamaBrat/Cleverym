@@ -21,30 +21,86 @@ function owner(auth){
     let user;
     try{user=JSON.parse(data.get('user'));}catch{reject(401)}
     if(!Number.isSafeInteger(user?.id)||user.id<=0)reject(401);
-    return 'tg/'+user.id;
+    return {folder:'tg/'+user.id,user};
   }
   if(typeof auth?.device!=='string'||!/^[0-9a-f]{64}$/.test(auth.device))reject(401);
-  return 'web/'+digest(auth.device);
+  return {folder:'web/'+digest(auth.device)};
 }
 function validProfile(profile){
   if(!profile||typeof profile!=='object'||Array.isArray(profile))return false;
   return Object.entries(profile).every(([key,value])=>{
     if(typeof value!=='string'||key.length>80)return false;
     if(/^grades\d{4}-\d\d-\d\d$/.test(key))
-      return value.length%8===0 && !value.match(/[^a-zA-L0-9]/) &&
-        (value.match(/.{8}/g)||[]).every(x=>/^[0-9a-zA-L][0-3](01|04|08|12){3}$/.test(x));
+      return value.length%8===0 && !value.match(/[^a-zA-Z0-9]/) &&
+        (value.match(/.{8}/g)||[]).every(x=>/^(?:[0-9a-zA-L][0-3]|[M-Z][0-7])(01|04|08|12){3}$/.test(x));
     if(/^vocab\.\d{1,2}$/.test(key))return /^[012]{100}$/.test(value);
-    return /^(?:stars|total|wins|seconds|daily\.(?:brain|english)|praiseOff|assistant|englishMode|scale|musicOff|readOff|mute|still|(?:cheers|conversation)\.\d|(?:runs|hits|best|level)\d{1,2}|(?:n|visit\.|topics\.|wordsDone\.|wordRoute\.|route\.|englishRoute\.)?\d{4}-\d\d-\d\d(?:\.(?:\d{1,2}|size))?)$/.test(key)&&/^-?\d{1,15}$/.test(value);
+    return /^(?:stars|total|wins|seconds|language|daily\.(?:brain|english|zh|ja)|praiseOff|assistant|englishMode|scale|musicOff|readOff|mute|still|(?:cheers|conversation)\.\d|(?:runs|hits|best|level)\d{1,2}|(?:n|visit\.|topics\.|wordsDone\.|wordRoute\.|route\.|englishRoute\.|zhRoute\.|jaRoute\.|study\.)?\d{4}-\d\d-\d\d(?:\.(?:\d{1,2}|size))?)$/.test(key)&&/^-?\d{1,15}$/.test(value);
   });
 }
-async function storage(path,method='GET',body){
+async function supabase(path,method='GET',body,extra={}){
   const url=process.env.SUPABASE_URL?.replace(/\/$/,'');
   const key=process.env.SUPABASE_SERVICE_KEY;
   if(!key||!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(url))reject(503);
   const headers={apikey:key,'Content-Type':'application/json','Cache-Control':'no-store'};
   if(!key.startsWith('sb_secret_'))headers.Authorization='Bearer '+key;
-  return fetch(url+'/storage/v1/object/'+path,{method,headers,redirect:'error',
+  return fetch(url+path,{method,headers:{...headers,...extra},redirect:'error',
     body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(6000)});
+}
+const storage=(path,...args)=>supabase('/storage/v1/object/'+path,...args);
+
+// Match Coopix hub.track and its solo-launch path. No client-supplied event fields.
+const launches=new Map();
+async function recordLaunch(user){
+  const id=user.id;
+  if(launches.has(id))return launches.get(id);
+  const job=writeLaunch(user);
+  launches.set(id,job);
+  try{return await job}finally{launches.delete(id)}
+}
+async function avatar(id){
+  const r=await supabase('/rest/v1/profiles?select=photo&tg_id=eq.'+id+'&limit=1');
+  if(!r.ok)return '';
+  const photo=(await r.json())[0]?.photo;
+  return typeof photo==='string' && photo.length<=40000 &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(photo)?photo:'';
+}
+async function writeLaunch(user){
+  const id=user.id,game='cleverym';
+  const name=s=>typeof s==='string'?Array.from(s).slice(0,40).join(''):'';
+  const touch=await supabase('/rest/v1/rpc/touch_user','POST',{
+    p_id:id,p_first_name:name(user.first_name),p_username:name(user.username),p_bot:'cleverymbot'
+  });
+  if(!touch.ok)reject(502);
+  const player=await touch.json();
+  if(player.banned)return;
+  const events='/rest/v1/events?user_id=eq.'+id;
+  async function last(filter){
+    const r=await supabase(events+'&select=ts&order=ts.desc&limit=1&'+filter);
+    if(!r.ok)reject(502);
+    const rows=await r.json();
+    return rows.length?Date.parse(rows[0].ts):0;
+  }
+  const now=Date.now();
+  const [visit,play,recent,photo]=await Promise.all([
+    last('type=eq.visit&game_id=is.null'),
+    last('type=eq.play&game_id=eq.'+game),
+    supabase(events+'&select=ts&limit=1&ts=gte.'+new Date(now-3600000).toISOString(),'HEAD',undefined,{Prefer:'count=exact'}),
+    avatar(id).catch(()=>'')
+  ]);
+  if(!recent.ok)reject(502);
+  const count=Number(recent.headers.get('content-range')?.split('/')[1]);
+  if(!Number.isFinite(count))reject(502);
+  const rows=[];
+  function add(type,game_id,weight,key=false){
+    rows.push({user_id:id,type,game_id,weight,meta:key?{k:1}:{}});
+  }
+  if(player.created)add('register',null,0,true);
+  if(count<300){
+    if(now-visit>=1800000)add('visit',null,2);
+    if(now-play>=3000)add('play',game,5,!play);
+  }
+  if(rows.length && !(await supabase('/rest/v1/events','POST',rows)).ok)reject(502);
+  return photo;
 }
 async function latest(folder){
   const list=await storage('list/'+bucket,'POST',{prefix:folder+'/',sortBy:{column:'name',order:'desc'},limit:10});
@@ -60,7 +116,12 @@ async function handler(req,res){
     if(!req.headers['content-type']?.startsWith('application/json'))reject(415);
     if(req.headers['sec-fetch-site']==='cross-site')reject(403);
     const {auth,profile,revision}=req.body||{};
-    const folder=owner(auth);
+    const {folder,user}=owner(auth);
+    if(req.body.activity===true){
+      if(!user)reject(403);
+      const photo=await recordLaunch(user);
+      return res.status(200).json({ok:true,photo});
+    }
     if(profile!==undefined && (!Number.isSafeInteger(revision)||!validProfile(profile)))reject(400);
     const {files,revision:current}=await latest(folder);
     if(profile===undefined){

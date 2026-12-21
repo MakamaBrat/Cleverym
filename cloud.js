@@ -1,13 +1,13 @@
 (() => {
   // Only Cleverym progress fields belong in the profile. Never upload unrelated storage.
-  const progressKey=/^(?:stars|total|wins|seconds|daily\.(?:brain|english)|praiseOff|assistant|englishMode|scale|musicOff|readOff|mute|still|(?:cheers|conversation)\.\d|(?:runs|hits|best|level)\d{1,2}|vocab\.\d{1,2}|(?:grades|n|visit\.|topics\.|wordsDone\.|wordRoute\.|route\.|englishRoute\.)?\d{4}-\d\d-\d\d(?:\.(?:\d{1,2}|size))?)$/;
+  const progressKey=/^(?:stars|total|wins|seconds|language|daily\.(?:brain|english|zh|ja)|praiseOff|assistant|englishMode|scale|musicOff|readOff|mute|still|(?:cheers|conversation)\.\d|(?:runs|hits|best|level)\d{1,2}|vocab\.\d{1,2}|(?:grades|n|visit\.|topics\.|wordsDone\.|wordRoute\.|route\.|englishRoute\.|zhRoute\.|jaRoute\.|study\.)?\d{4}-\d\d-\d\d(?:\.(?:\d{1,2}|size))?)$/;
   function merge(base,local,remote){
     const result={...remote};
     for(const [key,value] of Object.entries(local)){
       const before=base[key],other=remote[key];
       if(value===other||(value===before&&other!==undefined))continue;
       if(other===undefined||other===before){result[key]=value;continue}
-      if(/^(topics\.|\d{4}-)/.test(key)){
+      if(/^(study\.|topics\.|\d{4}-)/.test(key)){
         result[key]=String(Number(value)|Number(other));
       }else if(key.startsWith('grades')){
         const common=before||'';
@@ -40,10 +40,29 @@
         keepalive:body.length<60000,body});
       if(!r.ok)throw Object.assign(new Error('sync'),{status:r.status});
       const data=await r.json();
+      if(payload.activity===true && data.ok===true)return data;
       if(!Number.isSafeInteger(data.revision))throw Error('missing revision');
       return data;
     }finally{clearTimeout(timeout)}
   };
+  let player={name:'Гость',photo:''},showPlayer;
+  window.watchPlayer=fn=>{showPlayer=fn;fn(player.name,player.photo)};
+  async function sendLaunch(){
+    const data=await api({activity:true});
+    if(data.photo){
+      player.photo=data.photo;
+      showPlayer?.(player.name,player.photo);
+    }
+  }
+  async function reportLaunch(){
+    try{await sendLaunch()}
+    catch(e){
+      if(e.status && e.status<500)return;
+      const retry=()=>sendLaunch().catch(()=>{});
+      if(navigator.onLine)setTimeout(retry,5000);
+      else window.addEventListener('online',retry,{once:true});
+    }
+  }
   function schedule(delay=800){
     if(!auth||running)return;
     clearTimeout(timer);
@@ -96,10 +115,16 @@
       const launch=new URLSearchParams(location.hash.slice(1)).get('tgWebAppData');
       const telegram=launch||window.Telegram?.WebApp?.initData||sessionStorage.getItem('cleverym.launch');
       if(telegram){
-        const uid=JSON.parse(new URLSearchParams(telegram).get('user'))?.id;
+          const user=JSON.parse(new URLSearchParams(telegram).get('user'));
+          const uid=user?.id;
         if(!Number.isSafeInteger(uid)||uid<=0)throw Error('invalid launch');
         cache='cleverym.tg.'+uid;
         auth={telegram};
+          player.name=/^[a-z0-9_]{1,32}$/i.test(user.username||'')?'@'+user.username:
+            String(user.first_name||'Игрок').trim().slice(0,48)||'Игрок';
+          if(/^https:\/\/(?:t\.me|[a-z0-9.-]+\.telegram\.org)\//i.test(user.photo_url))
+            player.photo=user.photo_url;
+          void reportLaunch();
         sessionStorage.setItem('cleverym.launch',telegram);
       }else{
         let device=localStorage.getItem('cleverym.device');

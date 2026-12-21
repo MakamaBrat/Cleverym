@@ -83,14 +83,14 @@ function stopFinale(){
  src.stop(audio.currentTime+.1);
  duckReading(!!currentReading);
 }
-window.playFinish=async()=>{
+window.playFinish=async(lowGrade=false)=>{
  stopFinale();
  if(!musicEnabled||document.hidden)return;
  const token=finishToken;
  try{
   ensureAudio();
   await audio.resume();
-  const buffer=await sample('brain-champ-5');
+  const buffer=await sample(lowGrade?'brain-genius-1':'brain-champ-5');
   if(token!==finishToken||!musicEnabled||document.hidden)return;
   const src=audio.createBufferSource(),gain=audio.createGain();
   src.buffer=buffer;
@@ -219,16 +219,17 @@ window.playEnglish=async(text,keys,fail)=>{
  }catch{fallback()}
 };
 window.readEnglish=(text,fail)=>playEnglish(text,text,fail);
-function nativeEnglish(text,fail){
+window.readCourse=(text,lang,fail)=>nativeEnglish(text,fail,lang);
+function nativeEnglish(text,fail,lang='en-US'){
  stopReading();
  const synth=window.speechSynthesis;
  if(!synth || !window.SpeechSynthesisUtterance){fail();return}
  try{
   const utterance=new SpeechSynthesisUtterance(text);
-  const voices=synth.getVoices().filter(v=>/^en([-_]|$)/i.test(v.lang));
-  const voice=voices.find(v=>v.localService&&v.lang==='en-US')||voices.find(v=>v.localService)||voices.find(v=>v.lang==='en-US')||voices[0];
+  const voices=synth.getVoices().filter(v=>v.lang.toLowerCase().split(/[-_]/)[0]===lang.slice(0,2)&&!(lang==='zh-CN'&&/HK|yue/i.test(v.lang)));
+  const voice=voices.find(v=>v.localService&&v.lang===lang)||voices.find(v=>v.localService)||voices.find(v=>v.lang===lang)||voices[0];
   if(voice)utterance.voice=voice;
-  utterance.lang=voice?.lang||'en-US';
+  utterance.lang=voice?.lang||lang;
   utterance.rate=.87;
   currentReading=utterance;
   const finish=failed=>{
@@ -252,7 +253,9 @@ window.addEventListener('pagehide',stopReading);
 function unlock(){
  try{ensureAudio();if(audio.state!=='running')audio.resume().catch(()=>{})}catch{}
  interacted=true;playMusic();
- if(musicEnabled && audio && !samples.has('brain-champ-5'))sample('brain-champ-5').catch(()=>{});
+ if(musicEnabled && audio)for(const id of ['brain-champ-5','brain-genius-1']){
+  if(!samples.has(id))sample(id).catch(()=>{});
+ }
 }
 for(const event of ['pointerup','keydown'])window.addEventListener(event,unlock,true);
 document.addEventListener('visibilitychange',playMusic);
