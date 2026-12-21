@@ -1,14 +1,15 @@
 <!doctype html><html lang="ru"><head><base href="./"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0c0814"><link rel="icon" href="favicon.ico?v=brain1"><title>Cleverym — тренировка мозга</title></head><body style="background:#0c0814;color:white;font-family:system-ui">
 <div id="notice" hidden style="position:fixed;bottom:5px;left:5px;background:#852b46;z-index:999;padding:10px">Не удалось сохранить прогресс. Проверьте доступ к папке или хранилищу браузера.</div>
+<script src="cloud.js"></script>
 <script>
 const portableData="__PROFILE__",portable=!portableData.startsWith('_');
 let profile={},queue=Promise.resolve(),audio;
 const warn=()=>document.getElementById('notice').hidden=false;
-try{profile=JSON.parse(portable?atob(portableData):localStorage.getItem('cleverym')||'{}')}catch{warn()}
-window.getStat=k=>profile[k]??(portable?null:localStorage.getItem(k));
+if(portable)try{profile=JSON.parse(atob(portableData))}catch{warn()}
+window.getStat=k=>profile[k]??null;
 let pending=false;window.putStat=(k,v)=>{profile[k]=v;if(pending)return;pending=true;queueMicrotask(()=>{pending=false;let body=JSON.stringify(profile);
 if(portable)queue=queue.then(async()=>{let r=await fetch('/profile',{method:'POST',headers:{'Content-Type':'application/json','X-Cleverym':'1'},body,keepalive:true});if(!r.ok)warn()}).catch(warn);
-else try{localStorage.setItem('cleverym',body)}catch{warn()}})};
+else cacheProgress()})};
 window.isPortable=()=>portable;
 const samples=new Map();
 let bus,epoch=0;
@@ -111,6 +112,7 @@ window.stopReading=()=>{
  const old=currentReading;
  currentReading=null;
  clearTimeout(readingTimer);
+ if(old?.sources)for(const src of old.sources){src.onended=null;try{src.stop()}catch{} src.disconnect()}
  if(old?.source){old.source.onended=null;try{old.source.stop()}catch{} old.source.disconnect()}
  if(old){try{window.speechSynthesis.cancel()}catch{} duckReading(false)}
 };
@@ -137,10 +139,87 @@ window.playTalk=async(id,text,fail)=>{
   duckReading(true);
   src.start();
  }catch(e){
-  if(currentReading===clip)window.readEnglish(text,fail);
+  if(currentReading===clip)nativeEnglish(text,fail);
  }
 };
-window.readEnglish=(text,fail)=>{
+// The same Web Audio path works in embedded browsers without a speech engine.
+let englishIndex;
+const voiceBanks=new Map();
+function loadEnglishIndex(){
+ return englishIndex??=fetch('assets/sounds/english.json').then(r=>{
+  if(!r.ok)throw Error('English index');
+  return r.json();
+ }).catch(e=>{englishIndex=null;throw e});
+}
+function loadBank(id){
+ if(voiceBanks.has(id)){
+  const hit=voiceBanks.get(id);
+  voiceBanks.delete(id);voiceBanks.set(id,hit);
+  return hit;
+ }
+ const url='assets/sounds/en-'+String(id).padStart(4,'0')+'.mp3';
+ const data=fetch(url).then(r=>{
+  if(!r.ok)throw Error('English bank');
+  return r.arrayBuffer();
+ }).then(bytes=>audio.decodeAudioData(bytes)).catch(e=>{
+  if(voiceBanks.get(id)===data)voiceBanks.delete(id);
+  throw e;
+ });
+ voiceBanks.set(id,data);
+ // Limit decoded audio retained on mobile.
+ if(voiceBanks.size>12)voiceBanks.delete(voiceBanks.keys().next().value);
+ return data;
+}
+window.warmEnglish=async keys=>{
+ try{
+  ensureAudio();
+  const index=await loadEnglishIndex();
+  const ids=new Set(keys.toLowerCase().split('|').map(k=>index[k]?.[0]).filter(Number.isInteger));
+  await Promise.all([...ids].map(loadBank));
+ }catch{}
+};
+window.playEnglish=async(text,keys,fail)=>{
+ stopReading();
+ const clip={sources:[]};
+ currentReading=clip;
+ const fallback=()=>{
+  if(currentReading!==clip)return;
+  stopReading();
+  nativeEnglish(text,fail);
+ };
+ try{
+  ensureAudio();
+  // Resume synchronously from the tap, before waiting for network or decoding.
+  const ready=audio.resume();
+  readingTimer=setTimeout(fallback,6500);
+  const [index]=await Promise.all([loadEnglishIndex(),ready]);
+  if(currentReading!==clip)return;
+  const parts=await Promise.all(keys.toLowerCase().split('|').map(async key=>{
+   const [id,start,length]=index[key];
+   return [await loadBank(id),start/1000,length/1000];
+  }));
+  if(currentReading!==clip)return;
+  clearTimeout(readingTimer);
+  let when=audio.currentTime+.012;
+  duckReading(true);
+  for(const [buffer,start,length] of parts){
+   const src=audio.createBufferSource();
+   src.buffer=buffer;
+   src.connect(audio.destination);
+   clip.sources.push(src);
+   src.onended=()=>{
+    src.disconnect();
+    if(currentReading===clip && src===clip.sources[clip.sources.length-1]){
+     currentReading=null;duckReading(false);
+    }
+   };
+   src.start(when,start,length);
+   when+=length;
+  }
+ }catch{fallback()}
+};
+window.readEnglish=(text,fail)=>playEnglish(text,text,fail);
+function nativeEnglish(text,fail){
  stopReading();
  const synth=window.speechSynthesis;
  if(!synth || !window.SpeechSynthesisUtterance){fail();return}
@@ -171,6 +250,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopReading
 window.addEventListener('pagehide',stopReading);
 
 function unlock(){
+ try{ensureAudio();if(audio.state!=='running')audio.resume().catch(()=>{})}catch{}
  interacted=true;playMusic();
  if(musicEnabled && audio && !samples.has('brain-champ-5'))sample('brain-champ-5').catch(()=>{});
 }
@@ -196,6 +276,12 @@ window.playNote=async id=>{
  src.start();
  }catch(e){console.warn('Cleverym audio',e)}
 };
-</script><script src="flutter_bootstrap.js" async></script></body></html>
+connectProfile().finally(()=>{
+ musicEnabled=(getStat('musicOff')??getStat('mute'))!='1';
+ const boot=document.createElement('script');
+ boot.src='flutter_bootstrap.js';
+ document.body.appendChild(boot);
+});
+</script></body></html>
 
 
