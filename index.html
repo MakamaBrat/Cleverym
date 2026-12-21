@@ -20,9 +20,10 @@ function ensureAudio(){
  bus.connect(audio.destination);
 }
 let musicEnabled=(getStat('musicOff')??getStat('mute'))!='1';
-const themes=['brain-champ-7','cleverym-2'];
+const themes=['brain-champ-7.mp3','cleverym-2.mp3','mk5-25.wav'];
 const musicBuffers=new Map();
-const offsets=[0,0];
+const offsets=themes.map(()=>0);
+const themeVolume=[.22,.19,.17];
 let desired=0,quiet=false,interacted=false,playing=null;
 function audible(){return interacted && musicEnabled && !quiet && !document.hidden}
 function stopMusic(){
@@ -41,7 +42,7 @@ async function playMusic(){
   if(audio.state!=='running')await audio.resume();
   if(playing?.id===id||desired!==id||!audible())return;
   if(!musicBuffers.has(id)){
-   musicBuffers.set(id,fetch('assets/sounds/'+themes[id]+'.mp3')
+   musicBuffers.set(id,fetch('assets/sounds/'+themes[id])
     .then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()})
     .then(bytes=>audio.decodeAudioData(bytes))
     .catch(e=>{musicBuffers.delete(id);throw e}));
@@ -56,22 +57,22 @@ async function playMusic(){
   gain.connect(audio.destination);
   const now=audio.currentTime;
   gain.gain.setValueAtTime(0,now);
-  gain.gain.setTargetAtTime(currentReading || finale ? .042 : (id===1 ? .19 : .22),now,.09);
+  gain.gain.setTargetAtTime(currentReading || finale ? .042 : themeVolume[id],now,.09);
   source.onended=()=>{source.disconnect();gain.disconnect()};
   source.start(now,offsets[id]);
   playing={source,gain,id,start:now-offsets[id]};
  }catch(e){console.warn('Cleverym music',e)}
 }
-window.setMusic=(enabled,soft,alternate=false)=>{
+window.setMusic=(enabled,soft,theme=0)=>{
  stopFinale();
  musicEnabled=enabled;
  quiet=soft;
- desired=alternate?1:0;
+ desired=theme;
  playMusic();
 };
 let currentReading=null, readingTimer=0;
 function duckReading(on){
- if(playing && audio)playing.gain.gain.setTargetAtTime(on || finale ? .042:(playing.id===1 ? .19:.22),audio.currentTime,.065);
+ if(playing && audio)playing.gain.gain.setTargetAtTime(on || finale ? .042:themeVolume[playing.id],audio.currentTime,.065);
 }
 let finale=null,finishToken=0;
 function stopFinale(){
