@@ -1,6 +1,6 @@
 (() => {
   // Only Cleverym progress fields belong in the profile. Never upload unrelated storage.
-  const progressKey=/^(?:stars|total|wins|seconds|language|daily\.(?:brain|english|zh|ja)|praiseOff|assistant|englishMode|scale|musicOff|readOff|mute|still|(?:cheers|conversation)\.\d|(?:runs|hits|best|level)\d{1,2}|vocab\.\d{1,2}|(?:grades|n|visit\.|topics\.|wordsDone\.|wordRoute\.|route\.|englishRoute\.|zhRoute\.|jaRoute\.|study\.)?\d{4}-\d\d-\d\d(?:\.(?:\d{1,2}|size))?)$/;
+  const progressKey=/^(?:stars|total|wins|seconds|language|daily\.(?:brain|english|zh|ja)|praiseOff|assistant|englishMode|scale|musicOff|readOff|mute|still|(?:cheers|conversation)\.\d|(?:runs|hits|best|level)\d{1,2}|vocab\.\d{1,2}|(?:grades|n|visit\.|topics\.|wordsDone\.|wordRoute\.|route\.|englishRoute\.|zhRoute\.|jaRoute\.|quest\.|study\.)?\d{4}-\d\d-\d\d(?:\.(?:\d{1,2}|size))?)$/;
   function merge(base,local,remote){
     const result={...remote};
     for(const [key,value] of Object.entries(local)){
@@ -17,7 +17,7 @@
         result[key]=Array.from(value,(v,i)=>v==='0'||v===before?.[i]?other[i]:v).join('');
       }else if(/^(total|wins|stars|seconds|hits|runs|n\d|cheers\.)/.test(key)){
         result[key]=String(before===undefined?Math.max(+value,+other):+other+Math.max(0,+value-Number(before)));
-      }else if(key.startsWith('best'))result[key]=String(Math.max(+value,+other));
+      }else if(key.startsWith('best')||key.startsWith('quest.'))result[key]=String(Math.max(+value,+other));
       else if(before!==undefined)result[key]=value;
     }
     return result;

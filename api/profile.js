@@ -34,7 +34,7 @@ function validProfile(profile){
       return value.length%8===0 && !value.match(/[^a-zA-Z0-9]/) &&
         (value.match(/.{8}/g)||[]).every(x=>/^(?:[0-9a-bM-Z][0-7]|[c-zA-L][0-3])(01|04|08|12){3}$/.test(x));
     if(/^vocab\.\d{1,2}$/.test(key))return /^[012]{100}$/.test(value);
-    return /^(?:stars|total|wins|seconds|language|daily\.(?:brain|english|zh|ja)|praiseOff|assistant|englishMode|scale|musicOff|readOff|mute|still|(?:cheers|conversation)\.\d|(?:runs|hits|best|level)\d{1,2}|(?:n|visit\.|topics\.|wordsDone\.|wordRoute\.|route\.|englishRoute\.|zhRoute\.|jaRoute\.|study\.)?\d{4}-\d\d-\d\d(?:\.(?:\d{1,2}|size))?)$/.test(key)&&/^-?\d{1,15}$/.test(value);
+    return /^(?:stars|total|wins|seconds|language|daily\.(?:brain|english|zh|ja)|praiseOff|assistant|englishMode|scale|musicOff|readOff|mute|still|(?:cheers|conversation)\.\d|(?:runs|hits|best|level)\d{1,2}|(?:n|visit\.|topics\.|wordsDone\.|wordRoute\.|route\.|englishRoute\.|zhRoute\.|jaRoute\.|quest\.|study\.)?\d{4}-\d\d-\d\d(?:\.(?:\d{1,2}|size))?)$/.test(key)&&/^-?\d{1,15}$/.test(value);
   });
 }
 async function supabase(path,method='GET',body,extra={}){

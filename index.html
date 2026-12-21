@@ -11,6 +11,18 @@ let pending=false;window.putStat=(k,v)=>{profile[k]=v;if(pending)return;pending=
 if(portable)queue=queue.then(async()=>{let r=await fetch('/profile',{method:'POST',headers:{'Content-Type':'application/json','X-Cleverym':'1'},body,keepalive:true});if(!r.ok)warn()}).catch(warn);
 else cacheProgress()})};
 window.isPortable=()=>portable;
+window.openCoopix=()=>{
+ const path='/coopixbot?startapp',url='https://t.me'+path;
+ try{
+  const app=window.Telegram?.WebApp;
+  if(app?.initData && app.openTelegramLink){app.openTelegramLink(url);return}
+  if(window.TelegramWebviewProxy?.postEvent){
+   window.TelegramWebviewProxy.postEvent('web_app_open_tg_link',JSON.stringify({path_full:path}));
+   return;
+  }
+ }catch{}
+ window.open(url,'_blank','noopener,noreferrer');
+};
 const samples=new Map();
 let bus,epoch=0;
 function ensureAudio(){
