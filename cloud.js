@@ -1,10 +1,19 @@
 (() => {
   // Only Cleverym progress fields belong in the profile. Never upload unrelated storage.
   const progressKey=/^(?:stars|total|wins|seconds|language|daily\.(?:brain|english|zh|ja)|praiseOff|assistant|englishMode|scale|musicOff|readOff|mute|still|(?:cheers|conversation)\.\d|(?:runs|hits|best|level)\d{1,2}|vocab\.\d{1,2}|(?:grades|n|visit\.|topics\.|wordsDone\.|wordRoute\.|route\.|englishRoute\.|zhRoute\.|jaRoute\.|quest\.|study\.)?\d{4}-\d\d-\d\d(?:\.(?:\d{1,2}|size))?)$/;
-  function merge(base,local,remote){
+  function merge(base,local,remote,conflict=false){
     const result={...remote};
     for(const [key,value] of Object.entries(local)){
       const before=base[key],other=remote[key];
+      // A rejected revision proves that the other writer committed independently.
+      if(conflict&&other!==undefined&&value!==before){
+        if(/^(total|wins|stars|seconds|hits|runs|n\d|cheers\.)/.test(key)){
+          result[key]=String(+other+Math.max(0,+value-Number(before||0)));continue;
+        }
+        if(key.startsWith('grades')&&value.startsWith(before||'')&&other.startsWith(before||'')){
+          result[key]=other+value.slice((before||'').length);continue;
+        }
+      }
       if(value===other||(value===before&&other!==undefined))continue;
       if(other===undefined||other===before){result[key]=value;continue}
       if(/^(study\.|topics\.|\d{4}-)/.test(key)){
@@ -80,13 +89,15 @@
     if(e.status===401&&auth?.telegram)return 'launch';
     return 'offline';
   }
+  let conflict=false;
   async function flush(){
     if(!auth||running)return;
     running=true;
     const local={...profile};
     try{
       if(!remote)({profile:remote,revision}=await api());
-      const merged=merge(base,local,remote);
+      const merged=merge(base,local,remote,conflict);
+      conflict=false;
       if(!same(merged,remote)){
         const saved=await api({profile:merged,revision});
         revision=saved.revision;
@@ -99,6 +110,7 @@
       if(!same(local,profile))schedule();
     }catch(e){
       running=false;
+      if(e.status===409)conflict=true;
       remote=null;
       status=syncError(e);
       if([400,401,403,404,413,503].includes(e.status))return;
