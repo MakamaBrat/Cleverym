@@ -32,11 +32,12 @@ function ensureAudio(){
  bus.connect(audio.destination);
 }
 let musicEnabled=(getStat('musicOff')??getStat('mute'))!='1';
-const themes=['brain-champ-7.mp3','cleverym-2.mp3','mk5-25.wav'];
+const themes=['brain-champ-7.mp3','cleverym-2.mp3','mk5-25.wav','cleverym-82.mp3'];
 const musicBuffers=new Map();
 const offsets=themes.map(()=>0);
-const themeVolume=[.22,.19,.17];
-let desired=0,quiet=false,interacted=false,playing=null;
+const themeVolume=[.22,.19,.17,.19];
+const chooseTheme=base=>Math.random()<.25?3:base;
+let baseTheme=0,desired=chooseTheme(baseTheme),quiet=false,interacted=false,playing=null;
 function audible(){return interacted && musicEnabled && !quiet && !document.hidden}
 function stopMusic(){
  if(!playing)return;
@@ -75,11 +76,14 @@ async function playMusic(){
   playing={source,gain,id,start:now-offsets[id]};
  }catch(e){console.warn('Cleverym music',e)}
 }
-window.setMusic=(enabled,soft,theme=0)=>{
+window.setMusic=(enabled,soft,theme,reroll=false)=>{
  stopFinale();
  musicEnabled=enabled;
  quiet=soft;
- desired=theme;
+ if(theme!=null && (reroll || theme!==baseTheme)){
+  baseTheme=theme;
+  desired=chooseTheme(theme);
+ }
  playMusic();
 };
 let currentReading=null, readingTimer=0;
