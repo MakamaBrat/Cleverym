@@ -36,13 +36,9 @@ const themes=['brain-champ-7.mp3','cleverym-2.mp3','mk5-25.wav','cleverym-82.mp3
 const musicBuffers=new Map();
 const offsets=themes.map(()=>0);
 const themeVolume=[.22,.19,.17,.19];
-const themeRounds=[[],[]];
-function chooseTheme(base,training=false){
- const round=themeRounds[Number(training)];
- if(!round.length)round.push(...(Math.random()<.5?[false,true]:[true,false]));
- return round.pop()?3:base;
-}
-let baseTheme=0,desired=chooseTheme(baseTheme),quiet=false,interacted=false,playing=null;
+const useNewTheme=Math.random()<.5;
+let baseTheme=0,quiet=false,interacted=false,playing=null;
+const desiredTheme=()=>useNewTheme?3:baseTheme;
 function audible(){return interacted && musicEnabled && !quiet && !document.hidden}
 function stopMusic(){
  if(!playing)return;
@@ -54,11 +50,11 @@ function stopMusic(){
 }
 async function playMusic(){
  if(!audible()){stopMusic();return}
- const id=desired;
+ const id=desiredTheme();
  try{
   ensureAudio();
   if(audio.state!=='running')await audio.resume();
-  if(playing?.id===id||desired!==id||!audible())return;
+  if(playing?.id===id||desiredTheme()!==id||!audible())return;
   if(!musicBuffers.has(id)){
    musicBuffers.set(id,fetch('assets/sounds/'+themes[id])
     .then(r=>{if(!r.ok)throw Error(r.status);return r.arrayBuffer()})
@@ -66,7 +62,7 @@ async function playMusic(){
     .catch(e=>{musicBuffers.delete(id);throw e}));
   }
   const buffer=await musicBuffers.get(id);
-  if(playing?.id===id||desired!==id||!audible())return;
+  if(playing?.id===id||desiredTheme()!==id||!audible())return;
   stopMusic();
   const source=audio.createBufferSource(), gain=audio.createGain();
   source.buffer=buffer;
@@ -81,14 +77,11 @@ async function playMusic(){
   playing={source,gain,id,start:now-offsets[id]};
  }catch(e){console.warn('Cleverym music',e)}
 }
-window.setMusic=(enabled,soft,theme,reroll=false,training=false)=>{
+window.setMusic=(enabled,soft,theme)=>{
  stopFinale();
  musicEnabled=enabled;
  quiet=soft;
- if(theme!=null && (reroll || theme!==baseTheme)){
-  baseTheme=theme;
-  desired=soft?theme:chooseTheme(theme,training);
- }
+ if(theme!=null)baseTheme=theme;
  playMusic();
 };
 let currentReading=null, readingTimer=0;
