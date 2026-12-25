@@ -36,7 +36,12 @@ const themes=['brain-champ-7.mp3','cleverym-2.mp3','mk5-25.wav','cleverym-82.mp3
 const musicBuffers=new Map();
 const offsets=themes.map(()=>0);
 const themeVolume=[.22,.19,.17,.19];
-const chooseTheme=base=>Math.random()<.25?3:base;
+const themeRounds=[[],[]];
+function chooseTheme(base,training=false){
+ const round=themeRounds[Number(training)];
+ if(!round.length)round.push(...(Math.random()<.5?[false,true]:[true,false]));
+ return round.pop()?3:base;
+}
 let baseTheme=0,desired=chooseTheme(baseTheme),quiet=false,interacted=false,playing=null;
 function audible(){return interacted && musicEnabled && !quiet && !document.hidden}
 function stopMusic(){
@@ -76,13 +81,13 @@ async function playMusic(){
   playing={source,gain,id,start:now-offsets[id]};
  }catch(e){console.warn('Cleverym music',e)}
 }
-window.setMusic=(enabled,soft,theme,reroll=false)=>{
+window.setMusic=(enabled,soft,theme,reroll=false,training=false)=>{
  stopFinale();
  musicEnabled=enabled;
  quiet=soft;
  if(theme!=null && (reroll || theme!==baseTheme)){
   baseTheme=theme;
-  desired=chooseTheme(theme);
+  desired=soft?theme:chooseTheme(theme,training);
  }
  playMusic();
 };
